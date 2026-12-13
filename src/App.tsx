@@ -15,7 +15,7 @@ type Page = 'home' | 'vote' | 'results' | 'profile' | 'about' | 'contact' | 'adm
 
 const fade = { initial: { opacity: 0, y: 16 }, animate: { opacity: 1, y: 0 }, exit: { opacity: 0, y: -16 } }
 const errText: Record<string, string> = {
-  voting_closed: 'Voting is closed for this category.', self_vote: 'You cannot vote for yourself.',
+  voting_closed: 'Voting is closed for this category.', voting_ended: 'Voting has ended. Results will be revealed soon.', self_vote: 'You cannot vote for yourself.',
   results_revealed: 'Results are revealed. Voting is locked.', not_a_student: 'Only registered students can vote.' }
 const msg = (e: { message?: string }) => Object.entries(errText).find(([k]) => e.message?.includes(k))?.[1] ?? e.message ?? 'Something went wrong'
 const igUser = (v: string | null) => (v ?? '').trim().replace(/^https?:\/\/(www\.)?instagram\.com\//i, '').replace(/[/?#].*$/, '').replace(/^@/, '')
@@ -106,6 +106,8 @@ export default function App() {
 const Toast = ({ t }: { t: string }) => <AnimatePresence>{t && <motion.div {...fade} role="status"
   className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 card bg-ink/90 border-neon/40">{t}</motion.div>}</AnimatePresence>
 
+const useNow = () => { const [n, setN] = useState(Date.now()); useEffect(() => { const t = setInterval(() => setN(Date.now()), 1000); return () => clearInterval(t) }, []); return n }
+
 function Countdown({ cfg }: { cfg: Cfg }) {
   const [now, setNow] = useState(Date.now())
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t) }, [])
@@ -186,6 +188,7 @@ function Vote({ uid, cfg, say, openCat, clearOpen }: { uid: string; cfg: Cfg; sa
   const [mine, setMine] = useState<Record<string, { candidate_id: string; note: string | null }>>({}); const [own, setOwn] = useState<Set<string>>(new Set())
   const [cat, setCat] = useState<Cat | null>(null); const [pick, setPick] = useState<Cand | null>(null); const [note, setNote] = useState('')
   const [ok, setOk] = useState(false); const [busy, setBusy] = useState(false)
+  const now = useNow(); const ended = !!cfg.reveal_at && now >= new Date(cfg.reveal_at).getTime()
   const load = useCallback(async () => {
     const [a, b, c, d] = await Promise.all([supabase.from('categories').select('*').order('sort'), supabase.from('candidates').select('*'),
       supabase.from('votes').select('category_id,candidate_id,note').eq('voter_id', uid), supabase.rpc('my_candidate_ids')])
@@ -208,7 +211,7 @@ function Vote({ uid, cfg, say, openCat, clearOpen }: { uid: string; cfg: Cfg; sa
     <h2 className="font-display text-3xl mb-3">Your ballot</h2><Countdown cfg={cfg} />
     <p className="mt-4 text-white/80">Your Progress: {done} / {total} Categories Voted</p>
     <div className="h-2 bg-white/10 rounded-full my-3"><motion.div className="h-2 bg-neon rounded-full" animate={{ width: `${total ? done / total * 100 : 0}%` }} /></div>
-    {cfg.results_published ? <p className="text-white/60 mb-4">Voting is locked because results were revealed.</p> : <p className="text-white/60 mb-4">You can change your vote until results are revealed.</p>}
+    {cfg.results_published ? <p className="text-white/60 mb-4">Voting is locked because results were revealed.</p> : ended ? <p className="text-white/60 mb-4">Voting has ended. Results will be revealed soon.</p> : <p className="text-white/60 mb-4">You can change your vote until the countdown ends.</p>}
     <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">{cats.map(c => (
       <button key={c.id} onClick={() => { history.pushState({ page: 'vote', cat: c.id }, '', '#vote'); setCat(c) }} className="card text-left hover:border-neon/50 w-full">
         <div className="font-display text-xl">{c.name}</div>
@@ -221,7 +224,7 @@ function Vote({ uid, cfg, say, openCat, clearOpen }: { uid: string; cfg: Cfg; sa
     <div className="mb-4"><Countdown cfg={cfg} /></div>
     {!list.length && <p className="text-white/50">No candidates yet.</p>}
     <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">{list.map(k => {
-      const sel = myVote?.candidate_id === k.id, isMe = own.has(k.id), locked = cfg.results_published
+      const sel = myVote?.candidate_id === k.id, isMe = own.has(k.id), locked = cfg.results_published || ended
       const label = locked ? 'Voting locked' : isMe ? 'You · cannot self-vote' : !cat.is_open ? 'Closed' : sel ? 'Voted ✓ (edit note)' : myVote ? 'Change vote to this' : 'Vote'
       return (<motion.div key={k.id} whileHover={{ y: -6 }} className={`card overflow-hidden ${sel ? 'border-neon ring-2 ring-neon/60' : ''}`}>
         <div className="relative"><Photos urls={photosOf(k)} name={k.full_name} />
