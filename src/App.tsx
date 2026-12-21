@@ -76,7 +76,7 @@ export default function App() {
   if (verified) return <Verified onContinue={() => { history.replaceState({ page: 'home' }, '', '/'); setVerified(false) }} />
   if (!ready) return <div className="min-h-screen grid place-items-center"><div className="h-10 w-10 rounded-full border-4 border-neon border-t-transparent animate-spin" /></div>
   if (!session) return <Auth say={say} toast={toast} />
-   const links: Page[] = ['home', 'vote', 'memories', ...(cfg.results_published ? ['results' as Page] : []), 'profile', 'about', 'contact', ...(prof?.role === 'admin' ? ['admin' as Page] : [])]
+  const links: Page[] = ['home', 'vote', 'memories', ...(cfg.results_published ? ['results' as Page] : []), 'profile', 'about', 'contact', ...(prof?.role === 'admin' ? ['admin' as Page] : [])]
   return (
     <div className="glow min-h-screen">
       <nav className="sticky top-0 z-20 backdrop-blur bg-ink/70 border-b border-white/10 flex items-center justify-between px-4 py-2">
@@ -84,7 +84,7 @@ export default function App() {
         <button className="md:hidden btn bg-white/10" aria-label="Menu" onClick={() => setMenu(!menu)}>☰</button>
         <div className={`${menu ? 'flex' : 'hidden'} md:flex absolute md:static top-full left-0 right-0 flex-col md:flex-row gap-1 bg-ink md:bg-transparent p-3 md:p-0`}>
           {links.map(l => <button key={l} onClick={() => { go(l); setMenu(false) }}
-            className={`btn capitalize ${page === l ? 'bg-neon text-ink' : 'hover:bg-white/10'}`}>{l}</button>)}
+            className={`btn capitalize ${page === l ? 'bg-neon text-ink' : 'hover:bg-white/10'}`}>{l === 'memories' ? 'Memory Gallery' : l}</button>)}
           <button className="btn hover:bg-white/10" onClick={() => supabase.auth.signOut()}>Logout</button>
         </div>
       </nav>
@@ -92,6 +92,7 @@ export default function App() {
         <AnimatePresence mode="wait"><motion.div key={page} {...fade}>
           {page === 'home' && <Home go={go} goCat={goCat} cfg={cfg} />}
           {page === 'vote' && <Vote uid={session.user.id} cfg={cfg} say={say} openCat={openCat} clearOpen={() => setOpenCat(null)} />}
+          {page === 'memories' && <Memories isAdmin={prof?.role === 'admin'} say={say} />}
           {page === 'results' && cfg.results_published && <Results />}
           {page === 'profile' && prof && <Profile prof={prof} email={session.user.email ?? ''} say={say} />}
           {page === 'about' && <About />}
@@ -110,8 +111,7 @@ const Toast = ({ t }: { t: string }) => <AnimatePresence>{t && <motion.div {...f
 const useNow = () => { const [n, setN] = useState(Date.now()); useEffect(() => { const t = setInterval(() => setN(Date.now()), 1000); return () => clearInterval(t) }, []); return n }
 
 function Countdown({ cfg }: { cfg: Cfg }) {
-  const [now, setNow] = useState(Date.now())
-  useEffect(() => { const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t) }, [])
+  const now = useNow()
   if (cfg.results_published) return <div className="card text-center font-display text-neon text-xl">🏆 Results are out! Open the Results page.</div>
   if (!cfg.reveal_at) return null
   const ms = new Date(cfg.reveal_at).getTime() - now
@@ -170,7 +170,10 @@ function Home({ go, goCat, cfg }: { go: (p: Page) => void; goCat: (id: string) =
       <motion.img src="/brand.png" alt="HALF LIFE 2026 Class Awards" initial={{ scale: .9, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ duration: .8 }} className="mx-auto w-72 md:w-[28rem]" />
       <p className="text-lg md:text-2xl text-white/70">The 2026 Third Year Software Engineering Awards. Your class. Your votes.</p>
       <div className="max-w-xl mx-auto"><Countdown cfg={cfg} /></div>
-      <button className="btn bg-neon text-ink text-lg hover:scale-105" onClick={() => go('vote')}>Start Voting</button>
+      <div className="flex flex-wrap justify-center gap-3">
+        <button className="btn bg-neon text-ink text-lg hover:scale-105" onClick={() => go('vote')}>Start Voting</button>
+        <button className="btn bg-white/10 border border-white/20 text-lg hover:scale-105" onClick={() => go('memories')}>📸 Memory Gallery</button>
+      </div>
     </section>
     <h2 className="font-display text-2xl mb-4">Categories</h2>
     {!cats.length && <p className="text-white/50">No categories yet.</p>}
@@ -180,7 +183,7 @@ function Home({ go, goCat, cfg }: { go: (p: Page) => void; goCat: (id: string) =
         <span className={`text-xs px-2 py-1 rounded-full ${c.is_open ? 'bg-neon text-ink' : 'bg-white/10'}`}>{c.is_open ? 'Open' : 'Closed'}</span>
         <div className="font-display text-xl mt-3">{c.name}</div></motion.button>))}</div>
     <footer className="mt-16 pt-6 border-t border-white/10 flex gap-4 text-white/50">
-      {(['vote', 'about', 'contact'] as Page[]).map(p => <button key={p} className="capitalize" onClick={() => go(p)}>{p}</button>)}</footer>
+      {(['vote', 'memories', 'about', 'contact'] as Page[]).map(p => <button key={p} className="capitalize" onClick={() => go(p)}>{p === 'memories' ? 'Memory Gallery' : p}</button>)}</footer>
   </>)
 }
 
