@@ -1,10 +1,16 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { supabase } from './lib/supabase'
 
 type Mem = { id: string; image_url: string; caption: string | null; kind: 'image' | 'video' }
 const fade = { initial: { opacity: 0 }, animate: { opacity: 1 }, exit: { opacity: 0 } }
 const MAX_VIDEO = 45 * 1024 * 1024 // Supabase free plan allows up to 50 MB per file
+
+const shuffle = <T,>(a: T[]): T[] => {
+  const r = [...a]
+  for (let i = r.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [r[i], r[j]] = [r[j], r[i]] }
+  return r
+}
 
 async function compress(f: File): Promise<Blob> {
   try {
@@ -22,14 +28,37 @@ export default function Memories({ isAdmin, say }: { isAdmin: boolean; say: (t: 
   const [open, setOpen] = useState<number | null>(null)
   const [files, setFiles] = useState<File[]>([]); const [cap, setCap] = useState('')
   const [busy, setBusy] = useState(false); const [prog, setProg] = useState(''); const [drag, setDrag] = useState(false)
+  const touch = useRef({ x: 0, y: 0 })
 
   const previews = useMemo(() => files.map(f => URL.createObjectURL(f)), [files])
   useEffect(() => () => previews.forEach(u => URL.revokeObjectURL(u)), [previews])
 
   const load = useCallback(() => {
-    supabase.from('memories').select('*').order('created_at', { ascending: false }).then(({ data }) => setItems((data as Mem[]) ?? []))
+    supabase.from('memories').select('*').then(({ data }) => setItems(shuffle((data as Mem[]) ?? [])))
   }, [])
   useEffect(() => { load() }, [load])
+
+  const step = useCallback((d: number) => setOpen(o => (o === null || !items?.length ? o : (o + d + items.length) % items.length)), [items])
+  const cur = open !== null && items ? items[open] : null
+
+  // keyboard: left/right arrows to move, Esc to close; lock page scroll while open
+  useEffect(() => {
+    if (!cur) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'ArrowRight') step(1)
+      else if (e.key === 'ArrowLeft') step(-1)
+      else if (e.key === 'Escape') setOpen(null)
+    }
+    window.addEventListener('keydown', onKey)
+    const prev = document.body.style.overflow; document.body.style.overflow = 'hidden'
+    return () => { window.removeEventListener('keydown', onKey); document.body.style.overflow = prev }
+  }, [cur, step])
+
+  // preload the neighbouring photos so swiping feels instant
+  useEffect(() => {
+    if (open === null || !items?.length) return
+    for (const d of [1, -1]) { const m = items[(open + d + items.length) % items.length]; if (m.kind === 'image') new Image().src = m.image_url }
+  }, [open, items])
 
   const addFiles = (list: File[]) => {
     const good = list.filter(f => f.type.startsWith('image/') || f.type.startsWith('video/'))
@@ -63,13 +92,11 @@ export default function Memories({ isAdmin, say }: { isAdmin: boolean; say: (t: 
     const { error } = await supabase.from('memories').delete().eq('id', m.id)
     say(error ? error.message : 'Deleted'); load()
   }
-  const step = (d: number) => setOpen(o => (o === null || !items ? o : (o + d + items.length) % items.length))
-  const cur = open !== null && items ? items[open] : null
 
   return (
     <div className="space-y-4">
       <h2 className="font-display text-4xl">📸 Memory Gallery</h2>
-      <p className="text-white/70">Moments from our class. Tap a photo or video to open it.</p>
+      <p className="text-white/70">Moments from our class, shuffled every visit. Tap a photo or video to open it.</p>
 
       {isAdmin && (
         <section className="card space-y-3">
@@ -113,18 +140,31 @@ export default function Memories({ isAdmin, say }: { isAdmin: boolean; say: (t: 
 
       <AnimatePresence>
         {cur && (
-          <motion.div {...fade} className="fixed inset-0 z-50 bg-black/90 grid place-items-center p-4" role="dialog" aria-modal onClick={() => setOpen(null)}>
-            <div className="max-w-3xl w-full text-center" onClick={e => e.stopPropagation()}>
-              {cur.kind === 'video'
-                ? <video key={cur.id} src={cur.image_url} controls autoPlay playsInline className="max-h-[70vh] mx-auto rounded-xl" />
-                : <img src={cur.image_url} alt={cur.caption ?? 'Class memory'} className="max-h-[70vh] mx-auto rounded-xl object-contain" />}
-              {cur.caption && <p className="mt-3">{cur.caption}</p>}
-              <div className="mt-3 flex items-center justify-center gap-3">
-                <button className="btn bg-white/10" onClick={() => step(-1)} aria-label="Previous">‹ Prev</button>
-                <span className="text-white/50 text-sm">{(open ?? 0) + 1} / {items?.length}</span>
-                <button className="btn bg-white/10" onClick={() => step(1)} aria-label="Next">Next ›</button>
-              </div>
-              <button className="btn bg-neon text-ink mt-3" onClick={() => setOpen(null)}>Close</button>
+          <motion.div {...fade} className="fixed inset-0 z-50 flex flex-col bg-black/95" role="dialog" aria-modal>
+            {/* top bar: always the same size, so Close never moves */}
+            <div className="flex h-14 shrink-0 items-center justify-between px-4">
+              <span className="text-sm text-white/60">{(open ?? 0) + 1} / {items?.length}</span>
+              <button className="btn bg-neon text-ink" onClick={() => setOpen(null)} aria-label="Close">✕ Close</button>
+            </div>
+            {/* middle: fixed area; photo is fitted inside it, arrows stay at the screen edges */}
+            <div className="relative flex min-h-0 flex-1 items-center justify-center px-2"
+              onTouchStart={e => { touch.current = { x: e.touches[0].clientX, y: e.touches[0].clientY } }}
+              onTouchEnd={e => {
+                const dx = e.changedTouches[0].clientX - touch.current.x; const dy = e.changedTouches[0].clientY - touch.current.y
+                if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy)) step(dx < 0 ? 1 : -1)
+              }}>
+              <motion.div key={cur.id} initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="flex h-full w-full items-center justify-center">
+                {cur.kind === 'video'
+                  ? <video src={cur.image_url} controls autoPlay playsInline className="max-h-full max-w-full rounded-xl" />
+                  : <img src={cur.image_url} alt={cur.caption ?? 'Class memory'} draggable={false} className="max-h-full max-w-full select-none rounded-xl object-contain" />}
+              </motion.div>
+              <button aria-label="Previous" className="absolute left-2 top-1/2 h-12 w-12 -translate-y-1/2 rounded-full bg-black/60 text-2xl" onClick={() => step(-1)}>‹</button>
+              <button aria-label="Next" className="absolute right-2 top-1/2 h-12 w-12 -translate-y-1/2 rounded-full bg-black/60 text-2xl" onClick={() => step(1)}>›</button>
+            </div>
+            {/* bottom bar: fixed height for the caption and hint */}
+            <div className="flex h-24 shrink-0 flex-col items-center justify-center gap-1 px-4 text-center">
+              <p className="line-clamp-2 min-h-[1.5rem]">{cur.caption ?? ''}</p>
+              <p className="text-xs text-white/40">Swipe or use the ← → keys · Esc to close</p>
             </div>
           </motion.div>
         )}
