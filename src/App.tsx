@@ -4,6 +4,7 @@ import confetti from 'canvas-confetti'
 import html2canvas from 'html2canvas'
 import type { Session } from '@supabase/supabase-js'
 import { supabase } from './lib/supabase'
+import Memories from './Memories'
 
 type Cat = { id: string; name: string; description: string | null; is_open: boolean }
 type Cand = { id: string; category_id: string; full_name: string; bio: string | null; photo_url: string | null; photos: string[] | null; instagram: string | null; telegram: string | null }
@@ -11,7 +12,7 @@ type Prof = { id: string; full_name: string | null; role: 'voter' | 'admin' }
 type Res = { category_id: string; candidate_id: string; full_name: string; votes: number }
 type Note = { candidate_id: string; note: string }
 type Cfg = { results_published: boolean; reveal_at: string | null }
-type Page = 'home' | 'vote' | 'results' | 'profile' | 'about' | 'contact' | 'admin'
+type Page = 'home' | 'vote' | 'memories' | 'results' | 'profile' | 'about' | 'contact' | 'admin'
 
 const fade = { initial: { opacity: 0, y: 16 }, animate: { opacity: 1, y: 0 }, exit: { opacity: 0, y: -16 } }
 const errText: Record<string, string> = {
@@ -75,7 +76,7 @@ export default function App() {
   if (verified) return <Verified onContinue={() => { history.replaceState({ page: 'home' }, '', '/'); setVerified(false) }} />
   if (!ready) return <div className="min-h-screen grid place-items-center"><div className="h-10 w-10 rounded-full border-4 border-neon border-t-transparent animate-spin" /></div>
   if (!session) return <Auth say={say} toast={toast} />
-  const links: Page[] = ['home', 'vote', ...(cfg.results_published ? ['results' as Page] : []), 'profile', 'about', 'contact', ...(prof?.role === 'admin' ? ['admin' as Page] : [])]
+   const links: Page[] = ['home', 'vote', 'memories', ...(cfg.results_published ? ['results' as Page] : []), 'profile', 'about', 'contact', ...(prof?.role === 'admin' ? ['admin' as Page] : [])]
   return (
     <div className="glow min-h-screen">
       <nav className="sticky top-0 z-20 backdrop-blur bg-ink/70 border-b border-white/10 flex items-center justify-between px-4 py-2">
